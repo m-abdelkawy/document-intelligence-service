@@ -9,7 +9,7 @@
 At this stage, the system consists of the local runtime topology, secret isolation boundaries, and the initial PostgreSQL schema managed via Flyway.
 
 ```text
-Ubuntu Host (mabdelkawy-thinkpad-p14s)
+Ubuntu Host ()
 ├── Local JVM (./mvnw spring-boot:run -Dspring-boot.run.profiles=local)
 │     ├── Reads: application.properties + application-local.properties
 │     └── Connects via: localhost:5433 ──(Docker Host Port Mapping)──┐
@@ -57,3 +57,21 @@ Ubuntu Host (mabdelkawy-thinkpad-p14s)
 * **Domain & Repository Layer (Next):** `DocumentStatus` enum, encapsulated `Document` JPA entity with state-transition invariants, and `DocumentRepository`.
 * **Storage & Ingestion API:** Object/file storage abstraction and REST endpoints for document upload and status retrieval.
 * **Async Processing Pipeline:** Background worker transitions (`UPLOADED` $\rightarrow$ `PROCESSING` $\rightarrow$ `PROCESSED` / `FAILED`) and text/metadata extraction.
+
+---
+## Stage 2: Document Domain Model & Concurrency Control
+
+### Lifecycle State Machine
+`Document` encapsulates its state transitions so invalid lifecycle jumps fail in memory before reaching PostgreSQL:
+
+`UPLOADED` ──(`markProcessing()`)──► `PROCESSING` ──(`markProcessed()`)──► `PROCESSED`
+│    ▲
+(`markFailed()`)    │ (`retry()` — clears `failure_reason`)
+▼    │
+`FAILED`
+
+### Persistence & Concurrency Design
+- **Primary Keys:** Application-generated RFC 9562 **UUIDv7** (`@UuidGenerator(style = UuidGenerator.Style.VERSION_7)`), preserving sequential B-tree index locality on `documents_pkey` without exposing sequential integers.
+- **Optimistic Locking:** `@Version` mapped to `documents.version` (`BIGINT`). Concurrent workers attempting to claim or mutate the same document execute `WHERE id = ? AND version = ?`; the losing transaction fails with `OptimisticLockingFailureException` instead of silently overwriting state.
+- **Schema Governance:** Flyway (`V1__create_documents_table.sql`) owns all DDL; Hibernate runs with `ddl-auto=validate` and `open-in-view=false`.
+- **Verification Strategy:** Pure JUnit 5 unit tests (`DocumentTest`) verify state transitions in milliseconds, while `@DataJpaTest` backed by **Testcontainers (`postgres:18`)** verifies Flyway migrations, `CHECK` constraints, optimistic locking conflicts, and composite-index pagination (`idx_documents_status_created_at`).
