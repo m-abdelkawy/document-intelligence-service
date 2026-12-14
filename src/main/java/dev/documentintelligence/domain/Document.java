@@ -93,7 +93,7 @@ public class Document {
 
     public void retry(){
         if(this.status != DocumentStatus.FAILED){
-            throw new InvalidDocumentStateTransitionException(this.status, DocumentStatus.PROCESSED);
+            throw new InvalidDocumentStateTransitionException(this.status, DocumentStatus.PROCESSING);
         }
         this.failureReason = null;
         this.status = DocumentStatus.PROCESSING;
