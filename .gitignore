@@ -19,3 +19,9 @@ target/
 .env.*
 !.env.example
 secrets/
+skills/
+
+deps.txt
+docs/*.jpeg
+docs/*.jpg
+docs/*.png
